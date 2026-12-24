@@ -672,6 +672,13 @@ class ManagerWindow(QDialog):
         self._top.setChecked(disp.get("topmost", True))
         self._top.setStyleSheet(QSS_CHECKBOX)
         layout.addWidget(self._top)
+
+        self._autostart = QCheckBox("开机自启动")
+        self._autostart.setChecked(self._is_autostart_enabled())
+        self._autostart.setStyleSheet(QSS_CHECKBOX)
+        self._autostart.stateChanged.connect(self._toggle_autostart)
+        layout.addWidget(self._autostart)
+
         layout.addStretch()
         self.tabs.addTab(tab, "参数设置")
 
@@ -865,6 +872,49 @@ class ManagerWindow(QDialog):
 
     # ---------------------------------------------------------------
     # Apply
+    # ---------------------------------------------------------------
+    # Auto-start on boot (Windows Registry)
+    # ---------------------------------------------------------------
+
+    _AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    _AUTOSTART_NAME = "DesktopPet"
+
+    def _get_launch_command(self):
+        """获取用于开机启动的完整命令行。"""
+        import sys
+        main_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+        return f'"{sys.executable}" "{main_py}"'
+
+    def _is_autostart_enabled(self):
+        """检查注册表中是否已设置开机自启动。"""
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._AUTOSTART_KEY, 0,
+                                 winreg.KEY_READ)
+            val, _ = winreg.QueryValueEx(key, self._AUTOSTART_NAME)
+            winreg.CloseKey(key)
+            return bool(val)
+        except (FileNotFoundError, OSError):
+            return False
+
+    def _toggle_autostart(self, state):
+        """勾选时写入注册表，取消时删除。"""
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._AUTOSTART_KEY, 0,
+                                 winreg.KEY_SET_VALUE)
+            if state:
+                winreg.SetValueEx(key, self._AUTOSTART_NAME, 0, winreg.REG_SZ,
+                                  self._get_launch_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, self._AUTOSTART_NAME)
+                except FileNotFoundError:
+                    pass
+            winreg.CloseKey(key)
+        except Exception as e:
+            QMessageBox.warning(self, "设置失败", f"无法修改自启动设置\n{e}")
+
     # ---------------------------------------------------------------
 
     def _apply_all(self):

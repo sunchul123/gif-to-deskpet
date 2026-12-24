@@ -615,6 +615,8 @@ class PetWindow(QWidget):
         menu.addAction("📋 待做任务", self._open_todo)
         menu.addAction("⚡ 打开 Claude", self._launch_cc_direct)
         menu.addSeparator()
+        on = self._is_autostart_enabled()
+        menu.addAction(f"{'☑' if on else '☐'} 开机自启动", self._toggle_autostart_from_menu)
         menu.addAction("⚙ 管理器...", self._open_manager)
         menu.addAction("✖ 退出", self._quit)
         menu.exec(event.globalPosition().toPoint())
@@ -759,6 +761,47 @@ class PetWindow(QWidget):
     def _open_cc(self):
         from widgets import CCMiniWidget
         self._cc_win = CCMiniWidget(self)
+
+    # ---------------------------------------------------------------
+    # Auto-start on boot (Windows Registry)
+    # ---------------------------------------------------------------
+
+    _AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    _AUTOSTART_NAME = "DesktopPet"
+
+    def _is_autostart_enabled(self):
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._AUTOSTART_KEY, 0,
+                                 winreg.KEY_READ)
+            val, _ = winreg.QueryValueEx(key, self._AUTOSTART_NAME)
+            winreg.CloseKey(key)
+            return bool(val)
+        except (FileNotFoundError, OSError):
+            return False
+
+    def _toggle_autostart_from_menu(self):
+        self._toggle_autostart(not self._is_autostart_enabled())
+
+    def _toggle_autostart(self, checked):
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._AUTOSTART_KEY, 0,
+                                 winreg.KEY_SET_VALUE)
+            if checked:
+                import sys
+                main_py = os.path.join(BASE_DIR, "main.py")
+                cmd = f'"{sys.executable}" "{main_py}"'
+                winreg.SetValueEx(key, self._AUTOSTART_NAME, 0, winreg.REG_SZ, cmd)
+            else:
+                try:
+                    winreg.DeleteValue(key, self._AUTOSTART_NAME)
+                except FileNotFoundError:
+                    pass
+            winreg.CloseKey(key)
+        except Exception as e:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, "设置失败", f"无法修改自启动\n{e}")
 
     # ---------------------------------------------------------------
     # Quit
